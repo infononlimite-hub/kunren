@@ -61,6 +61,7 @@
 .linkbar span{ font-size:20px; line-height:1; }
 
 .urgent{ background:#FDF1EF; border:1px solid #EBB3AC; border-radius:12px; padding:10px 14px 4px; margin:0 0 14px; }
+.urgent-note{ font-size:11px; color:var(--sub); padding:6px 0 8px; border-top:0.5px solid #F2D3CF; }
 .urgent-h{ font-weight:700; color:var(--red); font-size:14px; margin-bottom:2px; }
 .tabs{ display:flex; gap:6px; overflow-x:auto; }
 .tab{ flex:1 0 auto; background:#fff; color:var(--green); border:1px solid var(--green); border-radius:10px; padding:9px 12px; font:inherit; font-size:14px; font-weight:600; cursor:pointer; white-space:nowrap; }
@@ -113,9 +114,9 @@ function badge(t){
   return '';
 }
 
-function taskRow(t, showTraining){
+function taskRow(t, showTraining, noCheck){
   return '<div class="row'+(t.done?' done':'')+'">'
-    + '<input type="checkbox" '+(t.done?'checked':'')+' data-id="'+esc(t.id)+'" onchange="toggle(this)">'
+    + (noCheck ? '' : '<input type="checkbox" '+(t.done?'checked':'')+' data-id="'+esc(t.id)+'" onchange="toggle(this)">')
     + '<div class="body"><div>'+badge(t)+'<span class="muted">'+md(t.date)+'</span></div>'
     + '<div class="name">'+esc(t.name)+'</div>'
     + (showTraining?'<div class="muted"><a href="#" onclick="openTraining(\''+esc(t.key).replace(/'/g,"\\'")+'\');return false;" style="color:inherit">'+esc(t.school)+'　'+esc(t.label)+'</a></div>':'')
@@ -192,7 +193,8 @@ function renderMulti(h){
   let html = '';
   if(late.length){
     html += '<div class="urgent"><div class="urgent-h">期限が過ぎているもの（'+late.length+'件）</div>'
-      + late.map(x=>taskRow(x,true)).join('') + '</div>';
+      + late.map(x=>taskRow(x,true,true)).join('')
+      + '<div class="urgent-note">完了のチェックは、期の名前を押した先の画面で付けられます</div></div>';
   }
   html += '<div class="tabs">' + h.trainings.map(t=>{
       const n = lateOf(t.key);
