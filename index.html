@@ -56,6 +56,9 @@
   .err { color:var(--red); font-size:13px; margin-top:8px; }
   .center { text-align:center; padding:40px 0; color:var(--sub); }
 .fixed-tr{ padding:10px 12px; background:var(--green-l); border-radius:8px; font-weight:600; }
+.linkbar{ display:flex; justify-content:space-between; align-items:center; gap:8px; margin:0 0 12px; padding:14px 16px;
+  background:#FFE9D9; color:#A3501A; border:1.5px solid #FF8A3D; border-radius:12px; font-weight:700; text-decoration:none; }
+.linkbar span{ font-size:20px; line-height:1; }
 </style>
 </head>
 <body>
@@ -67,6 +70,10 @@
 <button class="fab" id="fab" onclick="showAdd(CUR)" style="display:none">＋ 予定を追加</button>
 
 <script>
+// 訓練の画面の一番上に出すリンク（増やすときは同じ形で1行足す）
+const LINKS = [
+  { label:'AIワークスキル検定 3級の申込はこちら', url:'https://docs.google.com/forms/d/1SfcalA41Z1CYaU2Ix9zG5aUK25beRDV5V7Si16xhFF8/viewform' },
+];
 let ME = null, HOME = null, CUR = null;  // CUR = 今開いている訓練（詳細画面のとき）
 const app = document.getElementById('app');
 
@@ -188,6 +195,7 @@ function openTraining(key){
     CUR={ key:t.key, label:t.school+'　'+t.label };
     document.getElementById('fab').style.display = (HOME && HOME.role==='講師') ? 'none' : 'block';
     let html='<button class="back" onclick="showHome()">← 戻る</button>'
+      + LINKS.map(l=>'<a class="linkbar" href="'+esc(l.url)+'" target="_blank" rel="noopener">'+esc(l.label)+'<span>›</span></a>').join('')
       + '<div class="card"><div class="muted">'+esc(t.school)+'（'+esc(t.kubun)+'）</div><div class="title">'+esc(t.label)+'</div>'
       + '<div class="grid" style="margin-top:10px">'
       + '<div>コース名</div><div>'+esc(t.course)+'</div>'
