@@ -59,6 +59,18 @@
 .linkbar{ display:flex; justify-content:space-between; align-items:center; gap:8px; margin:0 0 12px; padding:14px 16px;
   background:#FFE9D9; color:#A3501A; border:1.5px solid #FF8A3D; border-radius:12px; font-weight:700; text-decoration:none; }
 .linkbar span{ font-size:20px; line-height:1; }
+
+.urgent{ background:#FDF1EF; border:1px solid #EBB3AC; border-radius:12px; padding:10px 14px 4px; margin:0 0 14px; }
+.urgent-h{ font-weight:700; color:var(--red); font-size:14px; margin-bottom:2px; }
+.tabs{ display:flex; gap:6px; overflow-x:auto; }
+.tab{ flex:1 0 auto; background:#fff; color:var(--green); border:1px solid var(--green); border-radius:10px; padding:9px 12px; font:inherit; font-size:14px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.tab.on{ background:var(--green); color:#fff; }
+.tabn{ display:inline-block; background:var(--red); color:#fff; border-radius:9px; padding:0 6px; font-size:11px; margin-left:6px; line-height:18px; }
+.tabhint{ font-size:12px; color:var(--sub); margin:6px 4px 12px; }
+.trcard{ position:relative; display:block; width:100%; text-align:left; background:#fff; border:0.5px solid var(--line); border-radius:12px;
+  padding:14px 40px 14px 14px; margin:0 0 10px; font:inherit; color:inherit; cursor:pointer; }
+.trtags{ display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; align-items:center; }
+.trgo{ position:absolute; right:14px; top:50%; transform:translateY(-50%); font-size:24px; color:var(--green); }
 </style>
 </head>
 <body>
@@ -169,11 +181,50 @@ function renderTeacher(h){
   }).join('');
 }
 
+let SEL = null;  // ホームで選んでいる期
+function renderMulti(h){
+  const keys = h.trainings.map(t=>t.key);
+  const late = h.tasks.filter(x=>!x.done && x.days<0);
+  const lateOf = k => late.filter(x=>x.key===k).length;
+  if(!SEL || keys.indexOf(SEL)<0){
+    SEL = keys.slice().sort((a,b)=>lateOf(b)-lateOf(a))[0];
+  }
+  let html = '';
+  if(late.length){
+    html += '<div class="urgent"><div class="urgent-h">期限が過ぎているもの（'+late.length+'件）</div>'
+      + late.map(x=>taskRow(x,true)).join('') + '</div>';
+  }
+  html += '<div class="tabs">' + h.trainings.map(t=>{
+      const n = lateOf(t.key);
+      return '<button class="tab'+(t.key===SEL?' on':'')+'" onclick="SEL=\''+esc(t.key).replace(/'/g,"\\'")+'\';renderMulti(HOME)">'
+        + esc(t.label.replace(/^.*開講\s*/,'') || t.label) + (n?'<span class="tabn">'+n+'</span>':'') + '</button>';
+    }).join('') + '</div>'
+    + '<div class="tabhint">↑ 期を押すと、下のやることが切り替わります</div>';
+  const t = h.trainings.find(x=>x.key===SEL);
+  const s = t.status==='開講中' ? '<span class="badge b-green">開講中</span>修了まであと'+t.daysToEnd+'日'
+          : '<span class="badge b-gray">開講前</span>開講まであと'+t.daysToStart+'日';
+  html += '<button class="trcard" onclick="openTraining(\''+esc(t.key).replace(/'/g,"\\'")+'\')">'
+    + '<div class="muted">'+esc(t.school)+'（'+esc(t.kubun)+'）</div><div class="title">'+esc(t.label)+'</div>'
+    + '<div class="muted" style="margin-top:2px">'+s+'</div>'
+    + '<div style="margin-top:6px;font-size:12px;color:var(--green);font-weight:600">授業内容・シフト・全部の予定を見る ›</div></button>';
+  const mine = h.tasks.filter(x=>x.key===SEL && x.days>=0);
+  const week = mine.filter(x=>x.days<=7), later = mine.filter(x=>x.days>7);
+  html += '<div class="sec">今日から7日以内</div><div class="card">'+(week.length?week.map(x=>taskRow(x,false)).join(''):'<div class="muted">ありません</div>')+'</div>';
+  html += '<div class="sec">その先（60日以内）</div><div class="card">'+(later.length?later.map(x=>taskRow(x,false)).join(''):'<div class="muted">ありません</div>')+'</div>';
+  // 修了した訓練（修了後のヒアリングなど）：タブがないので下にまとめる（期限切れは上の枠に出ている）
+  const other = h.tasks.filter(x=>keys.indexOf(x.key)<0 && x.days>=0);
+  if(other.length) html += '<div class="sec">修了した訓練のやること</div><div class="card">'+other.map(x=>taskRow(x,true)).join('')+'</div>';
+  if(h.undated) html += '<div class="muted" style="margin:4px">日付がまだ決まっていないやることが'+h.undated+'件あります（「訓練の日付」タブで募集開始日・面接日を入れると表示されます）</div>';
+  app.innerHTML = html;
+}
+
 function renderOwner(h){
   if(!h.trainings.length && h.role.indexOf('事務員')<0 && h.role.indexOf('管理者')<0){
     app.innerHTML='<div class="card"><div class="title">担当している訓練がありません</div><div class="muted">「訓練の日付」タブの責任者・担当講師に、あなたの名前が入っているか確認してください。</div></div>';
     return;
   }
+  // 訓練を2つ以上持っているとき：上に全部の期の「期限切れ」、その下に期のタブ
+  if(h.trainings.length>=2){ renderMulti(h); return; }
   const late = h.tasks.filter(x=>!x.done && x.days<0);
   const week = h.tasks.filter(x=>x.days>=0 && x.days<=7);
   const later = h.tasks.filter(x=>x.days>7);
