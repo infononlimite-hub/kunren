@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <html>
 <head>
-<base target="_top">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>訓練日程管理</title>
 <style>
   :root { --green:#2F5D50; --green-l:#E2F0D9; --bg:#F5F5F2; --line:#E3E3DE; --text:#222; --sub:#6B6B66;
           --red:#C0392B; --red-l:#FBE3E1; --orange:#B5651D; --orange-l:#FCE8D6; --gray:#9A9A95; }
@@ -64,7 +65,14 @@ const app = document.getElementById('app');
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function md(ymd){ if(!ymd) return '日付未定'; const d=new Date(ymd+'T00:00:00'); return (d.getMonth()+1)+'/'+d.getDate()+'('+'日月火水木金土'[d.getDay()]+')'; }
 function store(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v);}catch(e){ return null; } }
-function call(fn){ const args=[].slice.call(arguments,1); return new Promise((ok,ng)=>{ google.script.run.withSuccessHandler(ok).withFailureHandler(ng)[fn].apply(null,args); }); }
+// Apps Script のアドレス（データの受け渡し先）
+const API_URL = 'https://script.google.com/macros/s/AKfycbxXJQrfwyv-T1r-jv4H_L1m6D3Z1ZjQX4ntGhcE7iFUWjPsEscDdMI47IYQfxUx290r0g/exec';
+function call(fn){
+  const args=[].slice.call(arguments,1);
+  return fetch(API_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({fn:fn, args:args}) })
+    .then(r => { if(!r.ok) throw new Error('通信エラー（'+r.status+'）'); return r.json(); })
+    .then(j => { if(!j.ok) throw new Error(j.error||'エラー'); return j.data; });
+}
 function loading(){ app.innerHTML='<div class="center">読み込み中…</div>'; }
 
 function badge(t){
