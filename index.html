@@ -48,6 +48,7 @@
   .shift summary .muted { font-weight:400; margin-left:4px; }
   .err { color:var(--red); font-size:13px; margin-top:8px; }
   .center { text-align:center; padding:40px 0; color:var(--sub); }
+.fixed-tr{ padding:10px 12px; background:var(--green-l); border-radius:8px; font-weight:600; }
 </style>
 </head>
 <body>
@@ -56,10 +57,10 @@
   <button id="who" onclick="showPicker()" style="display:none"></button>
 </header>
 <main id="app"><div class="center">読み込み中…</div></main>
-<button class="fab" id="fab" onclick="showAdd()" style="display:none">＋ 予定を追加</button>
+<button class="fab" id="fab" onclick="showAdd(CUR)" style="display:none">＋ 予定を追加</button>
 
 <script>
-let ME = null, HOME = null;
+let ME = null, HOME = null, CUR = null;  // CUR = 今開いている訓練（詳細画面のとき）
 const app = document.getElementById('app');
 
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -122,7 +123,7 @@ function showHome(){
   const who=document.getElementById('who'); who.style.display='inline-block'; who.textContent=ME+' ▾';
   call('getHome', ME).then(h=>{
     if(h.error){ app.innerHTML='<div class="err">'+esc(h.error)+'</div>'; showPicker(); return; }
-    HOME=h;
+    HOME=h; CUR=null;
     document.getElementById('fab').style.display = (h.role==='講師') ? 'none' : 'block';
     h.role==='講師' ? renderTeacher(h) : renderOwner(h);
   }).catch(e=> app.innerHTML='<div class="err">読み込めませんでした：'+esc(e.message)+'</div>');
@@ -177,6 +178,8 @@ function openTraining(key){
   call('getTraining', key, ME).then(d=>{
     if(d.error){ app.innerHTML='<div class="err">'+esc(d.error)+'</div>'; return; }
     const t=d.training;
+    CUR={ key:t.key, label:t.school+'　'+t.label };
+    document.getElementById('fab').style.display = (HOME && HOME.role==='講師') ? 'none' : 'block';
     let html='<button class="back" onclick="showHome()">← 戻る</button>'
       + '<div class="card"><div class="muted">'+esc(t.school)+'（'+esc(t.kubun)+'）</div><div class="title">'+esc(t.label)+'</div>'
       + '<div class="grid" style="margin-top:10px">'
@@ -218,28 +221,45 @@ function shiftByMonth(rows, today){
 }
 
 // ---------- 予定を追加 ----------
-function showAdd(){
-  loading();
-  document.getElementById('fab').style.display='none';
-  call('getTrainingKeys').then(keys=>{
-    app.innerHTML='<button class="back" onclick="showHome()">← 戻る</button><div class="card"><div class="title">予定を追加</div>'
+function showAdd(cur){
+  const back = cur ? 'openTraining(\''+esc(cur.key).replace(/'/g,"\\'")+'\')' : 'showHome()';
+  const form = (keySel)=>'<button class="back" onclick="'+back+'">← 戻る</button><div class="card"><div class="title">予定を追加</div>'
       + '<div class="muted">監査・HW説明会・資格試験・職業人講話など、その都度決まる予定を入れます</div>'
-      + '<label>訓練</label><select id="f_key">'+keys.map(k=>'<option value="'+esc(k.key)+'">'+esc(k.label)+'</option>').join('')+'</select>'
+      + '<label>訓練</label>'+keySel
       + '<label>日付</label><input type="date" id="f_date">'
       + '<label>内容</label><input type="text" id="f_name" placeholder="機構による監査（2回目）">'
       + '<label>誰に見せるか</label><select id="f_role"><option>全員</option><option>講師</option><option>責任者</option></select>'
       + '<label>メモ（任意）</label><textarea id="f_memo" rows="2" placeholder="職業人講話の先生：○○さん"></textarea>'
       + '<div id="f_err" class="err"></div>'
       + '<button class="btn" style="margin-top:14px" onclick="saveAdd(this)">追加する</button></div>';
-    ['f_date','f_name'].forEach(id=>document.getElementById(id).addEventListener('input',()=>document.getElementById('f_err').textContent=''));
-  });
+  const after = ()=>{
+    document.getElementById('fab').style.display='none';
+    ['f_date','f_name','f_key'].forEach(id=>{ const el=document.getElementById(id); if(el) el.addEventListener('input',()=>document.getElementById('f_err').textContent=''); });
+  };
+  // 訓練の詳細画面から押したとき：その訓練に決まり（選び直し不要）
+  if(cur){
+    app.innerHTML = form('<input type="hidden" id="f_key" value="'+esc(cur.key)+'"><div class="fixed-tr">'+esc(cur.label)+'</div>');
+    after(); return;
+  }
+  // ホームから押したとき：自分が担当している訓練から選ぶ（事務員・管理者は全部）
+  loading();
+  call('getTrainingKeys').then(keys=>{
+    const mine = HOME && HOME.trainings ? HOME.trainings.map(t=>t.key) : [];
+    const office = HOME && (HOME.role.indexOf('事務員')>=0 || HOME.role.indexOf('管理者')>=0);
+    const list = office ? keys : keys.filter(k=>mine.indexOf(k.key)>=0);
+    const opts = (list.length===1 ? '' : '<option value="">選んでください</option>')
+      + list.map(k=>'<option value="'+esc(k.key)+'">'+esc(k.label)+'</option>').join('');
+    app.innerHTML = form('<select id="f_key">'+opts+'</select>');
+    after();
+  }).catch(e=> app.innerHTML='<div class="err">読み込めませんでした：'+esc(e.message)+'</div>');
 }
 function saveAdd(btn){
   const o={ key:f_key.value, date:f_date.value, name:f_name.value.trim(), role:f_role.value, memo:f_memo.value.trim(), by:ME };
+  if(!o.key){ f_err.textContent='訓練を選んでください'; return; }
   if(!o.date){ f_err.textContent='日付を入れてください'; return; }
   if(!o.name){ f_err.textContent='内容を入れてください'; return; }
   btn.disabled=true; btn.textContent='保存中…';
-  call('addEvent', o).then(()=>showHome()).catch(e=>{ btn.disabled=false; btn.textContent='追加する'; f_err.textContent='保存できませんでした：'+e.message; });
+  call('addEvent', o).then(()=> CUR && CUR.key===o.key ? openTraining(o.key) : showHome()).catch(e=>{ btn.disabled=false; btn.textContent='追加する'; f_err.textContent='保存できませんでした：'+e.message; });
 }
 
 // ---------- 起動 ----------
