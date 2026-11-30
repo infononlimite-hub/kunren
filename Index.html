@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  :root { --green:#2F5D50; --green-l:#E2F0D9; --bg:#F5F5F2; --line:#E3E3DE; --text:#222; --sub:#6B6B66;
+          --red:#C0392B; --red-l:#FBE3E1; --orange:#B5651D; --orange-l:#FCE8D6; --gray:#9A9A95; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; background:var(--bg); color:var(--text); font-size:15px; }
+  header { background:var(--green); color:#fff; padding:12px 16px; display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:5; }
+  header h1 { font-size:17px; margin:0; font-weight:600; }
+  header button { background:transparent; color:#fff; border:1px solid rgba(255,255,255,.5); border-radius:16px; padding:4px 10px; font-size:12px; }
+  main { max-width:720px; margin:0 auto; padding:12px 12px 90px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:12px; }
+  .muted { color:var(--sub); font-size:12px; }
+  .title { font-weight:600; font-size:15px; margin:2px 0; }
+  .sec { font-size:13px; color:var(--sub); margin:16px 4px 6px; font-weight:600; }
+  .row { display:flex; align-items:flex-start; gap:10px; padding:10px 0; border-top:1px solid var(--line); }
+  .row:first-child { border-top:none; }
+  .row input[type=checkbox] { width:22px; height:22px; margin-top:2px; accent-color:var(--green); flex:none; }
+  .row .body { flex:1; min-width:0; }
+  .row.done .name { text-decoration:line-through; color:var(--gray); }
+  .badge { display:inline-block; font-size:11px; padding:1px 7px; border-radius:10px; margin-right:6px; }
+  .b-red { background:var(--red-l); color:var(--red); }
+  .b-orange { background:var(--orange-l); color:var(--orange); }
+  .b-green { background:var(--green-l); color:var(--green); }
+  .b-gray { background:#EEE; color:#666; }
+  .chips { display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; }
+  .chip { flex:none; background:#fff; border:1px solid var(--line); border-radius:12px; padding:8px 12px; text-align:left; min-width:170px; }
+  .grid { display:grid; grid-template-columns: 90px 1fr; gap:6px 10px; font-size:14px; }
+  .grid div:nth-child(odd) { color:var(--sub); }
+  .fab { position:fixed; right:16px; bottom:20px; background:var(--green); color:#fff; border:none; border-radius:28px; padding:14px 18px; font-size:15px; box-shadow:0 2px 8px rgba(0,0,0,.2); }
+  .btn { background:var(--green); color:#fff; border:none; border-radius:8px; padding:12px; width:100%; font-size:15px; }
+  .btn-sub { background:#fff; color:var(--green); border:1px solid var(--green); }
+  label { display:block; font-size:13px; color:var(--sub); margin:12px 0 4px; }
+  select, input[type=text], input[type=date], textarea { width:100%; padding:10px; border:1px solid var(--line); border-radius:8px; font-size:15px; background:#fff; }
+  .back { background:none; border:none; color:var(--green); font-size:14px; padding:4px 0 10px; }
+  .shift { font-size:13px; }
+  .shift .r { display:grid; grid-template-columns: 60px 1fr; gap:8px; padding:7px 0; border-top:1px solid var(--line); }
+  .shift details.month { border-top:1px solid var(--line); }
+  .shift details.month:first-child { border-top:none; }
+  .shift summary { cursor:pointer; padding:10px 0; font-weight:600; font-size:14px; list-style:none; }
+  .shift summary::-webkit-details-marker { display:none; }
+  .shift summary::before { content:'▶'; display:inline-block; width:18px; color:var(--green); font-size:11px; }
+  .shift details[open] > summary::before { content:'▼'; }
+  .shift summary .muted { font-weight:400; margin-left:4px; }
+  .err { color:var(--red); font-size:13px; margin-top:8px; }
+  .center { text-align:center; padding:40px 0; color:var(--sub); }
+</style>
+</head>
+<body>
+<header>
+  <h1>訓練日程管理</h1>
+  <button id="who" onclick="showPicker()" style="display:none"></button>
+</header>
+<main id="app"><div class="center">読み込み中…</div></main>
+<button class="fab" id="fab" onclick="showAdd()" style="display:none">＋ 予定を追加</button>
+
+<script>
+let ME = null, HOME = null;
+const app = document.getElementById('app');
+
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function md(ymd){ if(!ymd) return '日付未定'; const d=new Date(ymd+'T00:00:00'); return (d.getMonth()+1)+'/'+d.getDate()+'('+'日月火水木金土'[d.getDay()]+')'; }
+function store(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v);}catch(e){ return null; } }
+function call(fn){ const args=[].slice.call(arguments,1); return new Promise((ok,ng)=>{ google.script.run.withSuccessHandler(ok).withFailureHandler(ng)[fn].apply(null,args); }); }
+function loading(){ app.innerHTML='<div class="center">読み込み中…</div>'; }
+
+function badge(t){
+  if(t.done) return '<span class="badge b-gray">完了</span>';
+  if(t.days==null) return '<span class="badge b-gray">日付未定</span>';
+  if(t.days<0) return '<span class="badge b-red">'+(-t.days)+'日過ぎ</span>';
+  if(t.days===0) return '<span class="badge b-red">今日</span>';
+  if(t.days===1) return '<span class="badge b-red">明日</span>';
+  if(t.days<=3) return '<span class="badge b-orange">'+t.days+'日後</span>';
+  if(t.days<=7) return '<span class="badge b-orange">'+t.days+'日後</span>';
+  return '';
+}
+
+function taskRow(t, showTraining){
+  return '<div class="row'+(t.done?' done':'')+'">'
+    + '<input type="checkbox" '+(t.done?'checked':'')+' data-id="'+esc(t.id)+'" onchange="toggle(this)">'
+    + '<div class="body"><div>'+badge(t)+'<span class="muted">'+md(t.date)+'</span></div>'
+    + '<div class="name">'+esc(t.name)+'</div>'
+    + (showTraining?'<div class="muted"><a href="#" onclick="openTraining(\''+esc(t.key).replace(/'/g,"\\'")+'\');return false;" style="color:inherit">'+esc(t.school)+'　'+esc(t.label)+'</a></div>':'')
+    + (t.memo?'<div class="muted">'+esc(t.memo)+'</div>':'')
+    + (t.done&&t.doneBy?'<div class="muted">完了：'+esc(t.doneBy)+'</div>':'')
+    + '</div></div>';
+}
+
+function toggle(el){
+  el.disabled=true;
+  call('toggleDone', el.dataset.id, el.checked, ME).then(()=>{
+    el.disabled=false; el.closest('.row').classList.toggle('done', el.checked);
+  }).catch(e=>{ el.disabled=false; el.checked=!el.checked; alert('保存できませんでした：'+e.message); });
+}
+
+// ---------- 名前を選ぶ ----------
+function showPicker(){
+  loading();
+  document.getElementById('fab').style.display='none';
+  call('getStaff').then(list=>{
+    app.innerHTML='<div class="card"><div class="title">あなたの名前を選んでください</div><div class="muted">次からは自動で開きます</div>'
+      + list.map(s=>'<button class="btn btn-sub" style="margin-top:10px" onclick="pick(\''+esc(s.name).replace(/'/g,"\\'")+'\')">'+esc(s.name)+'（'+esc(s.role)+'）</button>').join('')
+      + '</div>';
+  }).catch(e=> app.innerHTML='<div class="err">読み込めませんでした：'+esc(e.message)+'</div>');
+}
+function pick(n){ ME=n; store('kunren_me', n); showHome(); }
+
+// ---------- ホーム ----------
+function showHome(){
+  loading();
+  const who=document.getElementById('who'); who.style.display='inline-block'; who.textContent=ME+' ▾';
+  call('getHome', ME).then(h=>{
+    if(h.error){ app.innerHTML='<div class="err">'+esc(h.error)+'</div>'; showPicker(); return; }
+    HOME=h;
+    document.getElementById('fab').style.display = (h.role==='講師') ? 'none' : 'block';
+    h.role==='講師' ? renderTeacher(h) : renderOwner(h);
+  }).catch(e=> app.innerHTML='<div class="err">読み込めませんでした：'+esc(e.message)+'</div>');
+}
+
+function trainingChip(t){
+  const s = t.status==='開講中' ? '<span class="badge b-green">開講中</span>修了まであと'+t.daysToEnd+'日'
+          : '<span class="badge b-gray">開講前</span>開講まであと'+t.daysToStart+'日';
+  return '<button class="chip" onclick="openTraining(\''+esc(t.key).replace(/'/g,"\\'")+'\')">'
+    + '<div class="muted">'+esc(t.school)+'</div><div class="title">'+esc(t.label)+'</div><div class="muted">'+s+'</div>'
+    + '<div style="margin-top:6px;font-size:12px;color:var(--green);font-weight:600">授業内容・シフトを見る ›</div></button>';
+}
+
+function renderTeacher(h){
+  if(!h.trainings.length){
+    app.innerHTML='<div class="card"><div class="title">受け持ちの訓練がありません</div><div class="muted">「訓練の日付」タブの担当講師に、あなたの名前が入っているか確認してください。</div></div>';
+    return;
+  }
+  app.innerHTML = h.trainings.map(t=>{
+    const list = h.tasks.filter(x=>x.key===t.key);
+    const s = t.status==='開講中' ? '修了まであと'+t.daysToEnd+'日' : '開講まであと'+t.daysToStart+'日';
+    return '<div class="muted" style="margin:4px 4px 6px">受け持ちの訓練</div>'
+      + '<div class="card"><div class="muted">'+esc(t.school)+'（'+esc(t.kubun)+'）</div>'
+      + '<div class="title">'+esc(t.label)+'</div><div class="muted">'+md(t.start)+'〜'+md(t.end)+'　'+s+'</div></div>'
+      + '<div class="sec">これからあること</div><div class="card">'
+      + (list.length? list.map(x=>taskRow(x,false)).join('') : '<div class="muted">今のところありません</div>')
+      + '</div>'
+      + '<button class="btn btn-sub" onclick="openTraining(\''+esc(t.key).replace(/'/g,"\\'")+'\')">授業内容・シフト・全部の予定を見る</button><div style="height:16px"></div>';
+  }).join('');
+}
+
+function renderOwner(h){
+  if(!h.trainings.length && h.role.indexOf('事務員')<0 && h.role.indexOf('管理者')<0){
+    app.innerHTML='<div class="card"><div class="title">担当している訓練がありません</div><div class="muted">「訓練の日付」タブの責任者・担当講師に、あなたの名前が入っているか確認してください。</div></div>';
+    return;
+  }
+  const late = h.tasks.filter(x=>!x.done && x.days<0);
+  const week = h.tasks.filter(x=>x.days>=0 && x.days<=7);
+  const later = h.tasks.filter(x=>x.days>7);
+  let html = '<div class="sec">訓練</div><div class="chips">'+(h.trainings.map(trainingChip).join('')||'<span class="muted">訓練がありません</span>')+'</div>';
+  if(late.length) html += '<div class="sec" style="color:var(--red)">期限が過ぎているもの（'+late.length+'）</div><div class="card">'+late.map(x=>taskRow(x,true)).join('')+'</div>';
+  html += '<div class="sec">今日から7日以内</div><div class="card">'+(week.length?week.map(x=>taskRow(x,true)).join(''):'<div class="muted">ありません</div>')+'</div>';
+  html += '<div class="sec">その先（60日以内）</div><div class="card">'+(later.length?later.map(x=>taskRow(x,true)).join(''):'<div class="muted">ありません</div>')+'</div>';
+  if(h.undated) html += '<div class="muted" style="margin:4px">日付がまだ決まっていないやることが'+h.undated+'件あります（「訓練の日付」タブで募集開始日・面接日を入れると表示されます）</div>';
+  app.innerHTML = html;
+}
+
+// ---------- 訓練の詳細 ----------
+function openTraining(key){
+  loading();
+  document.getElementById('fab').style.display='none';
+  call('getTraining', key, ME).then(d=>{
+    if(d.error){ app.innerHTML='<div class="err">'+esc(d.error)+'</div>'; return; }
+    const t=d.training;
+    let html='<button class="back" onclick="showHome()">← 戻る</button>'
+      + '<div class="card"><div class="muted">'+esc(t.school)+'（'+esc(t.kubun)+'）</div><div class="title">'+esc(t.label)+'</div>'
+      + '<div class="grid" style="margin-top:10px">'
+      + '<div>コース名</div><div>'+esc(t.course)+'</div>'
+      + '<div>期間</div><div>'+md(t.start)+'〜'+md(t.end)+'</div>'
+      + '<div>状態</div><div>'+esc(t.status)+(t.status==='開講中'?'（修了まであと'+t.daysToEnd+'日）':t.status==='開講前'?'（開講まであと'+t.daysToStart+'日）':'')+'</div>'
+      + '<div>担当講師</div><div>'+esc(t.teacher||'未設定')+'</div>'
+      + '<div>責任者</div><div>'+esc(t.owner||'未設定')+'</div>'
+      + (t.memo?'<div>メモ</div><div>'+esc(t.memo)+'</div>':'')
+      + '</div></div>';
+    const open = d.tasks.filter(x=>!x.done), fin = d.tasks.filter(x=>x.done);
+    html += '<div class="sec">やること・予定</div><div class="card">'+(open.length?open.map(x=>taskRow(x,false)).join(''):'<div class="muted">ありません</div>')+'</div>';
+    if(fin.length) html += '<details><summary class="sec" style="cursor:pointer">完了したもの（'+fin.length+'）</summary><div class="card">'+fin.map(x=>taskRow(x,false)).join('')+'</div></details>';
+    if(d.shift){
+      html += '<div class="sec">授業内容・シフト（期全体）</div><div class="card shift">';
+      if(d.shift.error) html += '<div class="muted">'+esc(d.shift.error)+'</div>';
+      else html += shiftByMonth(d.shift.rows, d.today);
+      html += '</div>';
+    }
+    app.innerHTML=html;
+  }).catch(e=> app.innerHTML='<div class="err">読み込めませんでした：'+esc(e.message)+'</div>');
+}
+
+// シフトを月ごとにまとめて、タップで開け閉めできるようにする（今月だけ最初から開く）
+function shiftByMonth(rows, today){
+  if(!rows.length) return '<div class="muted">授業の予定がありません</div>';
+  const groups=[], idx={};
+  rows.forEach(r=>{
+    const m = String(r.day).split('/')[0];
+    if(!(m in idx)){ idx[m]=groups.length; groups.push({m:m, rows:[]}); }
+    groups[idx[m]].rows.push(r);
+  });
+  const nowM = String(Number(String(today).slice(5,7)));
+  const openM = (nowM in idx) ? nowM : groups[0].m;
+  return groups.map(g=>'<details class="month"'+(g.m===openM?' open':'')+'>'
+    + '<summary>'+esc(g.m)+'月<span class="muted">（'+g.rows.length+'日）</span></summary>'
+    + g.rows.map(r=>'<div class="r"><div>'+esc(r.day)+'('+esc(r.dow)+')</div><div>'+esc(r.content)+(r.teachers?'<div class="muted">担当：'+esc(r.teachers)+'</div>':'')+'</div></div>').join('')
+    + '</details>').join('');
+}
+
+// ---------- 予定を追加 ----------
+function showAdd(){
+  loading();
+  document.getElementById('fab').style.display='none';
+  call('getTrainingKeys').then(keys=>{
+    app.innerHTML='<button class="back" onclick="showHome()">← 戻る</button><div class="card"><div class="title">予定を追加</div>'
+      + '<div class="muted">監査・HW説明会・資格試験・職業人講話など、その都度決まる予定を入れます</div>'
+      + '<label>訓練</label><select id="f_key">'+keys.map(k=>'<option value="'+esc(k.key)+'">'+esc(k.label)+'</option>').join('')+'</select>'
+      + '<label>日付</label><input type="date" id="f_date">'
+      + '<label>内容</label><input type="text" id="f_name" placeholder="機構による監査（2回目）">'
+      + '<label>誰に見せるか</label><select id="f_role"><option>全員</option><option>講師</option><option>責任者</option></select>'
+      + '<label>メモ（任意）</label><textarea id="f_memo" rows="2" placeholder="職業人講話の先生：○○さん"></textarea>'
+      + '<div id="f_err" class="err"></div>'
+      + '<button class="btn" style="margin-top:14px" onclick="saveAdd(this)">追加する</button></div>';
+    ['f_date','f_name'].forEach(id=>document.getElementById(id).addEventListener('input',()=>document.getElementById('f_err').textContent=''));
+  });
+}
+function saveAdd(btn){
+  const o={ key:f_key.value, date:f_date.value, name:f_name.value.trim(), role:f_role.value, memo:f_memo.value.trim(), by:ME };
+  if(!o.date){ f_err.textContent='日付を入れてください'; return; }
+  if(!o.name){ f_err.textContent='内容を入れてください'; return; }
+  btn.disabled=true; btn.textContent='保存中…';
+  call('addEvent', o).then(()=>showHome()).catch(e=>{ btn.disabled=false; btn.textContent='追加する'; f_err.textContent='保存できませんでした：'+e.message; });
+}
+
+// ---------- 起動 ----------
+ME = store('kunren_me');
+ME ? showHome() : showPicker();
+</script>
+</body>
+</html>
